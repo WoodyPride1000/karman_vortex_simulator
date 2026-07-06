@@ -1,0 +1,924 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>カルマン渦シミュレーター</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0a0e13;
+    --bg-grid:#0e141b;
+    --panel:#121821;
+    --panel-2:#0d1219;
+    --border:#242e3a;
+    --text:#dbe4ec;
+    --text-dim:#6c7a89;
+    --text-faint:#3f4a56;
+    --cyan:#56e0d0;
+    --amber:#ffb454;
+    --vort-pos:#ff6a3d;
+    --vort-neg:#3da9ff;
+    --radius:3px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:
+      repeating-linear-gradient(0deg, var(--bg-grid) 0px, var(--bg-grid) 1px, transparent 1px, transparent 28px),
+      repeating-linear-gradient(90deg, var(--bg-grid) 0px, var(--bg-grid) 1px, transparent 1px, transparent 28px),
+      var(--bg);
+    color:var(--text);
+    font-family:'Noto Sans JP', sans-serif;
+    min-height:100vh;
+    display:flex;
+    justify-content:center;
+    padding:28px 16px 60px;
+  }
+  .mono{font-family:'JetBrains Mono', monospace;}
+  .app{width:100%; max-width:980px;}
+
+  header{
+    display:flex;
+    justify-content:space-between;
+    align-items:flex-end;
+    border-bottom:1px solid var(--border);
+    padding-bottom:14px;
+    margin-bottom:20px;
+    flex-wrap:wrap;
+    gap:10px;
+  }
+  .title-block .eyebrow{
+    font-family:'JetBrains Mono', monospace;
+    font-size:11px;
+    letter-spacing:.18em;
+    color:var(--cyan);
+    text-transform:uppercase;
+    margin-bottom:6px;
+  }
+  h1{font-size:26px; font-weight:900; margin:0; letter-spacing:.01em;}
+  .subtitle{font-family:'JetBrains Mono', monospace; font-size:12px; color:var(--text-dim); margin-top:4px;}
+  .instrument-id{font-family:'JetBrains Mono', monospace; font-size:11px; color:var(--text-faint); text-align:right; line-height:1.6;}
+
+  .scope-frame{position:relative; border:1px solid var(--border); background:var(--panel-2); border-radius:var(--radius); padding:14px; margin-bottom:18px;}
+  .corner{position:absolute; width:14px; height:14px; pointer-events:none;}
+  .corner.tl{top:6px; left:6px; border-top:1px solid var(--cyan); border-left:1px solid var(--cyan);}
+  .corner.tr{top:6px; right:6px; border-top:1px solid var(--cyan); border-right:1px solid var(--cyan);}
+  .corner.bl{bottom:6px; left:6px; border-bottom:1px solid var(--cyan); border-left:1px solid var(--cyan);}
+  .corner.br{bottom:6px; right:6px; border-bottom:1px solid var(--cyan); border-right:1px solid var(--cyan);}
+
+  .canvas-wrap{position:relative; width:100%; aspect-ratio:200/64; background:#050709; overflow:hidden; border-radius:2px;}
+  .canvas-wrap canvas{position:absolute; top:0; left:0; width:100%; height:100%; display:block;}
+  .canvas-wrap.draw-mode #particleCanvas{cursor:crosshair; touch-action:none;}
+
+  .obstacle-tools{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:16px;}
+  .obstacle-tools .hint{font-size:11px; color:var(--text-faint); font-family:'JetBrains Mono', monospace;}
+  button.tool-active{background:var(--vort-pos); color:#2a0e03; border-color:var(--vort-pos);}
+
+  .scope-readout{display:flex; justify-content:space-between; margin-top:10px; font-family:'JetBrains Mono', monospace; font-size:11px; color:var(--text-dim); flex-wrap:wrap; gap:6px 16px;}
+  .scope-readout b{color:var(--text); font-weight:500;}
+  .scope-readout .regime{color:var(--amber);}
+
+  .legend{display:flex; align-items:center; gap:8px; margin-top:10px; font-family:'JetBrains Mono', monospace; font-size:10px; color:var(--text-dim);}
+  .legend .bar{flex:1; height:6px; border-radius:3px; background:linear-gradient(90deg, var(--vort-neg), #0d1219 48%, #0d1219 52%, var(--vort-pos));}
+
+  .panel{border:1px solid var(--border); background:var(--panel); border-radius:var(--radius); padding:18px 20px;}
+  .panel-title{font-family:'JetBrains Mono', monospace; font-size:11px; letter-spacing:.15em; text-transform:uppercase; color:var(--text-dim); margin-bottom:16px; padding-bottom:8px; border-bottom:1px dashed var(--border);}
+  .controls-grid{display:grid; grid-template-columns:repeat(4, 1fr); gap:20px 22px; margin-bottom:18px;}
+  @media (max-width:760px){.controls-grid{grid-template-columns:1fr 1fr;}}
+  @media (max-width:480px){.controls-grid{grid-template-columns:1fr;}}
+  .control{display:flex; flex-direction:column; gap:8px;}
+  .control-label{display:flex; justify-content:space-between; align-items:baseline; font-size:12px; color:var(--text);}
+  .control-label .sym{font-family:'JetBrains Mono', monospace; color:var(--cyan); font-weight:500;}
+  .control-label .val{font-family:'JetBrains Mono', monospace; font-size:12px; color:var(--amber);}
+  input[type=range]{-webkit-appearance:none; width:100%; height:3px; background:var(--border); border-radius:2px; outline:none;}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none; width:14px; height:14px; border-radius:50%; background:var(--cyan); border:2px solid #05282a; cursor:pointer; margin-top:-6px;}
+  input[type=range]::-moz-range-thumb{width:12px; height:12px; border-radius:50%; background:var(--cyan); border:2px solid #05282a; cursor:pointer;}
+  .control-caption{font-size:10.5px; color:var(--text-faint);}
+
+  select{
+    font-family:'JetBrains Mono', monospace;
+    font-size:11px;
+    background:var(--panel-2);
+    color:var(--text);
+    border:1px solid var(--border);
+    border-radius:2px;
+    padding:4px 6px;
+  }
+
+  .action-row{display:flex; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; gap:14px; padding-top:14px; border-top:1px dashed var(--border);}
+  .buttons{display:flex; gap:10px; flex-wrap:wrap;}
+  button{font-family:'JetBrains Mono', monospace; font-size:12px; letter-spacing:.05em; padding:9px 18px; border-radius:2px; border:1px solid var(--border); background:var(--panel-2); color:var(--text); cursor:pointer; transition:border-color .15s ease, color .15s ease;}
+  button:hover{border-color:var(--cyan); color:var(--cyan);}
+  button:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
+  button.primary{background:var(--cyan); color:#04191a; border-color:var(--cyan); font-weight:700;}
+  button.primary:hover{color:#04191a; opacity:.88;}
+  .display-toggle{display:flex; gap:6px; font-family:'JetBrains Mono', monospace; font-size:11px;}
+  .display-toggle button{padding:7px 12px;}
+  .display-toggle button.active{background:var(--amber); color:#2b1a00; border-color:var(--amber);}
+
+  .readouts{display:flex; gap:20px; flex-wrap:wrap;}
+  .re-readout{font-family:'JetBrains Mono', monospace; font-size:12px; color:var(--text-dim); text-align:right;}
+  .re-readout .re-num{font-size:20px; color:var(--cyan); font-weight:700;}
+  .re-readout .re-regime{color:var(--amber);}
+  .fluid-picker{display:flex; align-items:center; gap:6px; margin-top:6px; justify-content:flex-end; font-size:10.5px; color:var(--text-faint); font-family:'JetBrains Mono', monospace;}
+
+  footer{margin-top:20px; font-size:11.5px; color:var(--text-faint); line-height:1.7;}
+  footer .formula{font-family:'JetBrains Mono', monospace; color:var(--text-dim);}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <div class="title-block">
+      <div class="eyebrow">FLOW VISUALIZATION INSTRUMENT</div>
+      <h1>カルマン渦シミュレーター</h1>
+      <div class="subtitle">von Kármán vortex street — 2D Lattice Boltzmann (D2Q9 / BGK) flow solver</div>
+    </div>
+    <div class="instrument-id mono">MODEL: LBM-D2Q9<br>GRID: 200 × 64</div>
+  </header>
+
+  <div class="scope-frame">
+    <div class="corner tl"></div><div class="corner tr"></div>
+    <div class="corner bl"></div><div class="corner br"></div>
+    <div class="canvas-wrap" id="canvasWrap">
+      <canvas id="fieldCanvas"></canvas>
+      <canvas id="particleCanvas"></canvas>
+    </div>
+    <div class="scope-readout mono">
+      <span>STEP <b id="stepCount">0</b></span>
+      <span>MODE <b id="modeLabel">VORTICITY</b></span>
+      <span class="regime" id="regimeLabel">—</span>
+    </div>
+    <div class="legend">
+      <span>反時計回り (CCW)</span>
+      <div class="bar"></div>
+      <span>時計回り (CW)</span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-title">PARAMETER CONTROL</div>
+
+    <div class="obstacle-tools">
+      <button id="drawModeBtn">✏️ 形状を描く</button>
+      <button id="undoBtn">↶ 元に戻す / やり直す</button>
+      <button id="circleObstacleBtn">● 円柱に戻す</button>
+      <button id="clearObstacleBtn">🧹 障害物を消去</button>
+      <button id="saveShapeBtn">💾 形状を保存</button>
+      <button id="loadShapeBtn">📂 JSON読み込み</button>
+      <button id="loadImageBtn">🖼️ 画像から読み込む</button>
+      <input type="file" id="loadShapeInput" accept="application/json" style="display:none">
+      <input type="file" id="loadImageInput" accept="image/png,image/jpeg,image/webp" style="display:none">
+      <span class="hint" id="drawHint">流路上をドラッグして障害物の形を描けます</span>
+    </div>
+
+    <div class="controls-grid">
+      <div class="control">
+        <div class="control-label"><span><span class="sym">U</span> 流速</span><span class="val mono" id="uVal">0.090</span></div>
+        <input type="range" id="uSlider" min="0.02" max="0.15" step="0.005" value="0.09">
+        <div class="control-caption">流入口の一様流速（格子単位）</div>
+      </div>
+      <div class="control">
+        <div class="control-label"><span><span class="sym">ν</span> 粘性係数</span><span class="val mono" id="nuVal">0.015</span></div>
+        <input type="range" id="nuSlider" min="0.006" max="0.06" step="0.001" value="0.015">
+        <div class="control-caption">小さいほど乱れやすい（格子単位）</div>
+      </div>
+      <div class="control">
+        <div class="control-label"><span><span class="sym">D</span> 直径 / ブラシ太さ</span><span class="val mono" id="dVal">12</span></div>
+        <input type="range" id="dSlider" min="6" max="20" step="1" value="12">
+        <div class="control-caption" id="dCaption">円柱モード：変更すると流れ場をリセットします</div>
+      </div>
+      <div class="control">
+        <div class="control-label"><span><span class="sym">D_real</span> 実世界直径</span><span class="val mono" id="dRealVal">0.30 m</span></div>
+        <input type="range" id="dRealSlider" min="0.05" max="5" step="0.01" value="0.30">
+        <div class="control-caption">実速度換算に使う円柱直径</div>
+      </div>
+    </div>
+
+    <div class="action-row">
+      <div class="buttons">
+        <button class="primary" id="playBtn">⏸ 一時停止</button>
+        <button id="resetBtn">↺ リセット</button>
+        <div class="display-toggle" role="group" aria-label="表示モード">
+          <button id="modeVort" class="active">渦度</button>
+          <button id="modeSpeed">流速</button>
+        </div>
+      </div>
+      <div class="readouts">
+        <div class="re-readout">
+          <div>REYNOLDS NUMBER</div>
+          <div class="re-num mono" id="reNum">72</div>
+          <div class="re-regime mono" id="reRegimeText">層流カルマン渦列</div>
+        </div>
+        <div class="re-readout">
+          <div>REAL FLOW SPEED</div>
+          <div class="re-num mono" id="realUVal">—</div>
+          <div class="re-regime mono">km/h</div>
+          <div class="fluid-picker">
+            <span>流体:</span>
+            <select id="fluidSelect">
+              <option value="air">空気 (ν≈1.5×10⁻⁵ m²/s)</option>
+              <option value="water">水 (ν≈1.0×10⁻⁶ m²/s)</option>
+            </select>
+          </div>
+          <div class="fluid-picker">
+            <span>目標風速:</span>
+            <input type="number" id="targetSpeedInput" value="60" min="0" step="1" style="width:60px;">
+            <span>m/s</span>
+            <button id="applySpeedBtn" style="padding:4px 10px;">適用</button>
+          </div>
+          <div class="control-caption" id="speedNote" style="text-align:right; margin-top:4px;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <span class="formula">Re = U·D / ν</span> ｜ Re がおよそ 47 を超えると円柱背後で周期的な渦（カルマン渦列）が交互に剥離しはじめ、
+    さらに上げると後流が乱れ乱流状態に遷移していきます。「REAL FLOW SPEED」は、格子系と実系でレイノルズ数が等しくなる
+    （<span class="formula">U_real = Re·ν_real / D_real</span>）という相似則から、選んだ流体・実直径のときの流速に換算した参考値です。
+    本シミュレーションは教育目的の簡易2次元格子ボルツマン法（単一緩和時間・BGK近似）であり、実測値との厳密な一致は保証されません。
+  </footer>
+
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  // ---------------- Grid & physics state ----------------
+  const XDIM = 200, YDIM = 64, N = XDIM*YDIM;
+  const idx = (x,y) => x + y*XDIM;
+
+  let n0, nE, nW, nN, nS, nNE, nNW, nSE, nSW;
+  let nE2, nW2, nN2, nS2, nNE2, nNW2, nSE2, nSW2;
+  let barrier, obstacleMask, obstacleCoverage;
+  let rhoArr, uxArr, uyArr, curlArr;
+
+  let U = 0.09, NU = 0.015, D = 12, D_REAL = 0.30;
+  let fluidType = 'air';
+  const FLUID_NU_REAL = { air: 1.5e-5, water: 1.0e-6 }; // m^2/s
+
+  let stepCount = 0;
+  let running = true;
+  let displayMode = 'vort'; // 'vort' | 'speed'
+  let obstacleType = 'circle'; // 'circle' | 'custom'
+  let drawMode = false;
+  let wasRunningBeforeDraw = true;
+
+  let undoMask = null, undoCoverage = null;
+
+  function alloc(){
+    n0=new Float32Array(N); nE=new Float32Array(N); nW=new Float32Array(N);
+    nN=new Float32Array(N); nS=new Float32Array(N);
+    nNE=new Float32Array(N); nNW=new Float32Array(N); nSE=new Float32Array(N); nSW=new Float32Array(N);
+    nE2=new Float32Array(N); nW2=new Float32Array(N); nN2=new Float32Array(N); nS2=new Float32Array(N);
+    nNE2=new Float32Array(N); nNW2=new Float32Array(N); nSE2=new Float32Array(N); nSW2=new Float32Array(N);
+    barrier=new Uint8Array(N);
+    obstacleMask=new Uint8Array(N);
+    obstacleCoverage=new Float32Array(N);
+    rhoArr=new Float32Array(N); uxArr=new Float32Array(N); uyArr=new Float32Array(N); curlArr=new Float32Array(N);
+  }
+
+  // Undo/redo is a single-slot swap: calling it twice returns to where you started.
+  function saveUndoSnapshot(){
+    undoMask = obstacleMask.slice();
+    undoCoverage = obstacleCoverage.slice();
+  }
+
+  function clamp(v,a,b){ return v<a?a:(v>b?b:v); }
+
+  function feq(w, ex, ey, rho, ux, uy){
+    const eu = ex*ux + ey*uy;
+    const uu = ux*ux + uy*uy;
+    return w*rho*(1 + 3*eu + 4.5*eu*eu - 1.5*uu);
+  }
+
+  function composeBarrier(){
+    for(let y=0;y<YDIM;y++){
+      for(let x=0;x<XDIM;x++){
+        const i = idx(x,y);
+        barrier[i] = (y===0 || y===YDIM-1) ? 1 : obstacleMask[i];
+      }
+    }
+  }
+
+  function setCircleObstacle(){
+    obstacleMask.fill(0);
+    obstacleCoverage.fill(0);
+    const cx = 38, cy = YDIM/2, r = D/2;
+    for(let y=1;y<YDIM-1;y++){
+      for(let x=0;x<XDIM;x++){
+        const dx=x-cx, dy=y-cy;
+        const dist = Math.sqrt(dx*dx+dy*dy);
+        const coverage = clamp(r + 0.5 - dist, 0, 1);
+        const i = idx(x,y);
+        obstacleCoverage[i] = coverage;
+        obstacleMask[i] = coverage >= 0.5 ? 1 : 0;
+      }
+    }
+    obstacleType = 'circle';
+    composeBarrier();
+  }
+
+  function clearObstacleShape(){
+    obstacleMask.fill(0);
+    obstacleCoverage.fill(0);
+    obstacleType = 'custom';
+    composeBarrier();
+  }
+
+  function paintBrush(cx, cy, r){
+    const x0 = Math.max(3, Math.floor(cx-r-1));
+    const x1 = Math.min(XDIM-4, Math.ceil(cx+r+1));
+    const y0 = Math.max(1, Math.floor(cy-r-1));
+    const y1 = Math.min(YDIM-2, Math.ceil(cy+r+1));
+    for(let y=y0;y<=y1;y++){
+      for(let x=x0;x<=x1;x++){
+        const dx=x-cx, dy=y-cy;
+        const dist = Math.sqrt(dx*dx+dy*dy);
+        const coverage = clamp(r + 0.5 - dist, 0, 1);
+        if(coverage > 0){
+          const i = idx(x,y);
+          obstacleCoverage[i] = Math.max(obstacleCoverage[i], coverage);
+          if(coverage >= 0.5) obstacleMask[i] = 1;
+        }
+      }
+    }
+    obstacleType = 'custom';
+    composeBarrier();
+  }
+
+  // Applies a shape change: full field reset while running, but while paused
+  // only the barrier geometry is swapped in so the person can try several
+  // shapes against the same flow state without losing it.
+  function applyObstacleChange(){
+    if(running) reset();
+    else composeBarrier();
+  }
+
+  function reset(){
+    composeBarrier();
+    for(let y=0;y<YDIM;y++){
+      for(let x=0;x<XDIM;x++){
+        const i = idx(x,y);
+        const ux = barrier[i] ? 0 : U, uy=0, rho=1;
+        n0[i]  = feq(4/9,0,0,rho,ux,uy);
+        nE[i]  = feq(1/9,1,0,rho,ux,uy);
+        nW[i]  = feq(1/9,-1,0,rho,ux,uy);
+        nN[i]  = feq(1/9,0,-1,rho,ux,uy);
+        nS[i]  = feq(1/9,0,1,rho,ux,uy);
+        nNE[i] = feq(1/36,1,-1,rho,ux,uy);
+        nNW[i] = feq(1/36,-1,-1,rho,ux,uy);
+        nSE[i] = feq(1/36,1,1,rho,ux,uy);
+        nSW[i] = feq(1/36,-1,1,rho,ux,uy);
+        rhoArr[i]=rho; uxArr[i]=ux; uyArr[i]=uy; curlArr[i]=0;
+      }
+    }
+    stepCount = 0;
+    initParticles();
+  }
+
+  function collideAndStream(){
+    const tau = Math.max(3*NU + 0.5, 0.52);
+    const omega = 1/tau;
+
+    for(let i=0;i<N;i++){
+      if(barrier[i]){
+        let t;
+        t=nE[i]; nE[i]=nW[i]; nW[i]=t;
+        t=nN[i]; nN[i]=nS[i]; nS[i]=t;
+        t=nNE[i]; nNE[i]=nSW[i]; nSW[i]=t;
+        t=nNW[i]; nNW[i]=nSE[i]; nSE[i]=t;
+        continue;
+      }
+      const rho = n0[i]+nE[i]+nW[i]+nN[i]+nS[i]+nNE[i]+nNW[i]+nSE[i]+nSW[i];
+      const ux = (nE[i]+nNE[i]+nSE[i]-nW[i]-nNW[i]-nSW[i])/rho;
+      const uy = (nS[i]+nSE[i]+nSW[i]-nN[i]-nNE[i]-nNW[i])/rho;
+      rhoArr[i]=rho; uxArr[i]=ux; uyArr[i]=uy;
+
+      n0[i]  += omega*(feq(4/9,0,0,rho,ux,uy)-n0[i]);
+      nE[i]  += omega*(feq(1/9,1,0,rho,ux,uy)-nE[i]);
+      nW[i]  += omega*(feq(1/9,-1,0,rho,ux,uy)-nW[i]);
+      nN[i]  += omega*(feq(1/9,0,-1,rho,ux,uy)-nN[i]);
+      nS[i]  += omega*(feq(1/9,0,1,rho,ux,uy)-nS[i]);
+      nNE[i] += omega*(feq(1/36,1,-1,rho,ux,uy)-nNE[i]);
+      nNW[i] += omega*(feq(1/36,-1,-1,rho,ux,uy)-nNW[i]);
+      nSE[i] += omega*(feq(1/36,1,1,rho,ux,uy)-nSE[i]);
+      nSW[i] += omega*(feq(1/36,-1,1,rho,ux,uy)-nSW[i]);
+    }
+
+    for(let y=0;y<YDIM;y++) for(let x=0;x<XDIM-1;x++) nE2[idx(x+1,y)] = nE[idx(x,y)];
+    for(let y=0;y<YDIM;y++) for(let x=1;x<XDIM;x++)   nW2[idx(x-1,y)] = nW[idx(x,y)];
+    for(let y=1;y<YDIM;y++) for(let x=0;x<XDIM;x++)   nN2[idx(x,y-1)] = nN[idx(x,y)];
+    for(let y=0;y<YDIM-1;y++) for(let x=0;x<XDIM;x++) nS2[idx(x,y+1)] = nS[idx(x,y)];
+    for(let y=1;y<YDIM;y++) for(let x=0;x<XDIM-1;x++) nNE2[idx(x+1,y-1)] = nNE[idx(x,y)];
+    for(let y=1;y<YDIM;y++) for(let x=1;x<XDIM;x++)   nNW2[idx(x-1,y-1)] = nNW[idx(x,y)];
+    for(let y=0;y<YDIM-1;y++) for(let x=0;x<XDIM-1;x++) nSE2[idx(x+1,y+1)] = nSE[idx(x,y)];
+    for(let y=0;y<YDIM-1;y++) for(let x=1;x<XDIM;x++)   nSW2[idx(x-1,y+1)] = nSW[idx(x,y)];
+
+    let t;
+    t=nE;nE=nE2;nE2=t; t=nW;nW=nW2;nW2=t;
+    t=nN;nN=nN2;nN2=t; t=nS;nS=nS2;nS2=t;
+    t=nNE;nNE=nNE2;nNE2=t; t=nNW;nNW=nNW2;nNW2=t;
+    t=nSE;nSE=nSE2;nSE2=t; t=nSW;nSW=nSW2;nSW2=t;
+
+    for(let y=0;y<YDIM;y++){
+      const i = idx(0,y);
+      if(barrier[i]) continue;
+      const rho=1, ux=U, uy=0;
+      n0[i]=feq(4/9,0,0,rho,ux,uy); nE[i]=feq(1/9,1,0,rho,ux,uy); nW[i]=feq(1/9,-1,0,rho,ux,uy);
+      nN[i]=feq(1/9,0,-1,rho,ux,uy); nS[i]=feq(1/9,0,1,rho,ux,uy);
+      nNE[i]=feq(1/36,1,-1,rho,ux,uy); nNW[i]=feq(1/36,-1,-1,rho,ux,uy);
+      nSE[i]=feq(1/36,1,1,rho,ux,uy); nSW[i]=feq(1/36,-1,1,rho,ux,uy);
+    }
+    for(let y=0;y<YDIM;y++){
+      const iOut = idx(XDIM-1,y), iIn = idx(XDIM-2,y);
+      n0[iOut]=n0[iIn]; nE[iOut]=nE[iIn]; nW[iOut]=nW[iIn]; nN[iOut]=nN[iIn]; nS[iOut]=nS[iIn];
+      nNE[iOut]=nNE[iIn]; nNW[iOut]=nNW[iIn]; nSE[iOut]=nSE[iIn]; nSW[iOut]=nSW[iIn];
+    }
+
+    stepCount++;
+  }
+
+  function computeCurl(){
+    for(let y=1;y<YDIM-1;y++){
+      for(let x=1;x<XDIM-1;x++){
+        const i = idx(x,y);
+        if(barrier[i]){ curlArr[i]=0; continue; }
+        const duy_dx = uyArr[idx(x+1,y)] - uyArr[idx(x-1,y)];
+        const dux_dy = uxArr[idx(x,y+1)] - uxArr[idx(x,y-1)];
+        curlArr[i] = duy_dx - dux_dy;
+      }
+    }
+  }
+
+  // ---------------- Particles (streaklines) ----------------
+  const NUM_PARTICLES = 260;
+  let px, py;
+  function initParticles(){
+    px = new Float32Array(NUM_PARTICLES);
+    py = new Float32Array(NUM_PARTICLES);
+    for(let k=0;k<NUM_PARTICLES;k++){
+      px[k] = Math.random()*XDIM;
+      py[k] = 2 + Math.random()*(YDIM-4);
+    }
+  }
+  function sampleVel(x,y){
+    let xi = Math.max(0, Math.min(XDIM-2, Math.floor(x)));
+    let yi = Math.max(0, Math.min(YDIM-2, Math.floor(y)));
+    const fx = x-xi, fy = y-yi;
+    const i00=idx(xi,yi), i10=idx(xi+1,yi), i01=idx(xi,yi+1), i11=idx(xi+1,yi+1);
+    const ux = uxArr[i00]*(1-fx)*(1-fy) + uxArr[i10]*fx*(1-fy) + uxArr[i01]*(1-fx)*fy + uxArr[i11]*fx*fy;
+    const uy = uyArr[i00]*(1-fx)*(1-fy) + uyArr[i10]*fx*(1-fy) + uyArr[i01]*(1-fx)*fy + uyArr[i11]*fx*fy
+    return [ux,uy];
+  }
+  function isBarrierAt(x,y){
+    const xi=Math.round(x), yi=Math.round(y);
+    if(xi<0||xi>=XDIM||yi<0||yi>=YDIM) return true;
+    return barrier[idx(xi,yi)]===1;
+  }
+  function advanceParticles(){
+    const dt = 5.2;
+    for(let k=0;k<NUM_PARTICLES;k++){
+      const [ux,uy] = sampleVel(px[k],py[k]);
+      px[k]+=ux*dt; py[k]+=uy*dt;
+      if(px[k]>=XDIM-2 || px[k]<0 || py[k]<1 || py[k]>YDIM-2 || isBarrierAt(px[k],py[k])){
+        px[k]=Math.random()*3;
+        py[k]=2+Math.random()*(YDIM-4);
+      }
+    }
+  }
+
+  // ---------------- Rendering ----------------
+  const fieldCanvas = document.getElementById('fieldCanvas');
+  const particleCanvas = document.getElementById('particleCanvas');
+  const DISPLAY_W = 900, DISPLAY_H = Math.round(900*YDIM/XDIM);
+  fieldCanvas.width = DISPLAY_W; fieldCanvas.height = DISPLAY_H;
+  particleCanvas.width = DISPLAY_W; particleCanvas.height = DISPLAY_H;
+  const fctx = fieldCanvas.getContext('2d');
+  const pctx = particleCanvas.getContext('2d');
+  fctx.imageSmoothingEnabled = true;
+  pctx.imageSmoothingEnabled = false;
+
+  const offCanvas = document.createElement('canvas');
+  offCanvas.width = XDIM; offCanvas.height = YDIM;
+  const offCtx = offCanvas.getContext('2d');
+  const imgData = offCtx.createImageData(XDIM, YDIM);
+
+  function renderField(){
+    const data = imgData.data;
+    const BG = [10,14,19];
+    const WALL_FILL = [138,102,18];
+    const WALL_EDGE = [255,196,64];
+
+    const scale = displayMode==='vort' ? 0.35 / Math.max(0.0005, NU) : 1;
+
+    for(let y=0;y<YDIM;y++){
+      for(let x=0;x<XDIM;x++){
+        const i = idx(x,y);
+        const p = i*4;
+
+        if(barrier[i]){
+          const isTunnelWall = (y===0 || y===YDIM-1);
+          let isEdge = false;
+          if(!isTunnelWall){
+            isEdge = (x>0 && !barrier[idx(x-1,y)]) || (x<XDIM-1 && !barrier[idx(x+1,y)]) ||
+                     (y>0 && !barrier[idx(x,y-1)]) || (y<YDIM-1 && !barrier[idx(x,y+1)]);
+          }
+          const c = isEdge ? WALL_EDGE : WALL_FILL;
+          data[p]=c[0]; data[p+1]=c[1]; data[p+2]=c[2]; data[p+3]=255;
+          continue;
+        }
+
+        let r,g,b;
+        if(displayMode==='vort'){
+          let c = clamp(curlArr[i]*scale*40, -1, 1);
+          if(c>=0){
+            r = BG[0] + (255-BG[0])*c;
+            g = BG[1] + (106-BG[1])*c;
+            b = BG[2] + (61-BG[2])*c;
+          } else {
+            const m = -c;
+            r = BG[0] + (61-BG[0])*m;
+            g = BG[1] + (169-BG[1])*m;
+            b = BG[2] + (255-BG[2])*m;
+          }
+        } else {
+          const ux = uxArr[i], uy = uyArr[i];
+          const speed = Math.sqrt(ux*ux+uy*uy);
+          const t = clamp(speed/(U*1.8), 0, 1);
+          r = BG[0] + (86-BG[0])*t;
+          g = BG[1] + (224-BG[1])*t*0.9 + (255-224)*Math.pow(t,3);
+          b = BG[2] + (208-BG[2])*t;
+        }
+
+        const cov = obstacleCoverage[i];
+        if(cov > 0){
+          r = r + (WALL_FILL[0]-r)*cov;
+          g = g + (WALL_FILL[1]-g)*cov;
+          b = b + (WALL_FILL[2]-b)*cov;
+        }
+
+        data[p]=r; data[p+1]=g; data[p+2]=b; data[p+3]=255;
+      }
+    }
+    offCtx.putImageData(imgData, 0, 0);
+    fctx.clearRect(0,0,DISPLAY_W,DISPLAY_H);
+    fctx.drawImage(offCanvas, 0, 0, DISPLAY_W, DISPLAY_H);
+  }
+
+  function renderParticles(){
+    // Fade old trails by *reducing* existing alpha (destination-out), instead of
+    // painting translucent black with normal compositing — the latter slowly
+    // accumulates toward fully opaque black on a transparent canvas and ends up
+    // hiding the field canvas underneath entirely.
+    pctx.save();
+    pctx.globalCompositeOperation = 'destination-out';
+    pctx.fillStyle = 'rgba(0,0,0,0.16)';
+    pctx.fillRect(0,0,DISPLAY_W,DISPLAY_H);
+    pctx.restore();
+
+    const sx = DISPLAY_W/XDIM, sy = DISPLAY_H/YDIM;
+    pctx.fillStyle = 'rgba(230,245,245,0.85)';
+    for(let k=0;k<NUM_PARTICLES;k++){
+      const cx = px[k]*sx, cy = py[k]*sy;
+      pctx.fillRect(cx-0.9, cy-0.9, 1.8, 1.8);
+    }
+  }
+
+  // ---------------- Readouts ----------------
+  function regimeLabel(re){
+    if(re < 5) return 'ストークス流（剥離なし）';
+    if(re < 47) return '定常剥離流（渦なし）';
+    if(re < 200) return '層流カルマン渦列';
+    if(re < 300) return '後流が遷移状態';
+    return '乱流後流';
+  }
+
+  function updateReadout(){
+    const re = U*D/NU;
+    document.getElementById('reNum').textContent = re.toFixed(0);
+    const label = regimeLabel(re);
+    document.getElementById('reRegimeText').textContent = label;
+    document.getElementById('regimeLabel').textContent = label;
+    document.getElementById('stepCount').textContent = stepCount;
+
+    // Reynolds-similarity conversion: Re is dimensionless and identical between
+    // the lattice system and any real fluid, so U_real = Re * nu_real / D_real.
+    const nuReal = FLUID_NU_REAL[fluidType];
+    const uReal = re * nuReal / D_REAL; // m/s
+    const kmh = uReal * 3.6;
+    document.getElementById('realUVal').textContent = kmh < 0.01 ? kmh.toExponential(2) : kmh.toFixed(2);
+  }
+
+  // ---------------- Main loop ----------------
+  const SUBSTEPS = 18;
+  function frame(){
+    if(running){
+      for(let s=0;s<SUBSTEPS;s++) collideAndStream();
+      computeCurl();
+      advanceParticles();
+    }
+    // Render every frame (even paused) so brush strokes show up immediately.
+    renderField();
+    renderParticles();
+    updateReadout();
+    requestAnimationFrame(frame);
+  }
+
+  // ---------------- UI wiring ----------------
+  const uSlider = document.getElementById('uSlider');
+  const nuSlider = document.getElementById('nuSlider');
+  const dSlider = document.getElementById('dSlider');
+  const dRealSlider = document.getElementById('dRealSlider');
+  const fluidSelect = document.getElementById('fluidSelect');
+  const uVal = document.getElementById('uVal');
+  const nuVal = document.getElementById('nuVal');
+  const dVal = document.getElementById('dVal');
+  const dRealVal = document.getElementById('dRealVal');
+  const dCaption = document.getElementById('dCaption');
+  const playBtn = document.getElementById('playBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const modeVortBtn = document.getElementById('modeVort');
+  const modeSpeedBtn = document.getElementById('modeSpeed');
+  const modeLabelEl = document.getElementById('modeLabel');
+
+  function setRunning(state){
+    running = state;
+    playBtn.textContent = running ? '⏸ 一時停止' : '▶ 再生';
+  }
+
+  function updateDCaption(){
+    dCaption.textContent = obstacleType === 'circle'
+      ? '円柱モード：変更すると流れ場をリセットします'
+      : 'ブラシモード：描画するときの太さになります';
+  }
+
+  // U and ν never change the geometry, so they must never force a reset —
+  // they simply take effect from the next sub-step onward, live.
+  uSlider.addEventListener('input', () => {
+    U = parseFloat(uSlider.value);
+    uVal.textContent = U.toFixed(3);
+  });
+  nuSlider.addEventListener('input', () => {
+    NU = parseFloat(nuSlider.value);
+    nuVal.textContent = NU.toFixed(3);
+  });
+  dSlider.addEventListener('input', () => {
+    D = parseFloat(dSlider.value);
+    dVal.textContent = D.toFixed(0);
+    if(obstacleType === 'circle'){
+      saveUndoSnapshot();
+      setCircleObstacle();
+      applyObstacleChange();
+    }
+  });
+  dRealSlider.addEventListener('input', () => {
+    D_REAL = parseFloat(dRealSlider.value);
+    dRealVal.textContent = D_REAL.toFixed(2) + ' m';
+  });
+  fluidSelect.addEventListener('change', () => {
+    fluidType = fluidSelect.value;
+  });
+
+  // ---------------- Target real wind speed -> lattice U/ν solver ----------------
+  const targetSpeedInput = document.getElementById('targetSpeedInput');
+  const applySpeedBtn = document.getElementById('applySpeedBtn');
+  const speedNote = document.getElementById('speedNote');
+
+  function applyTargetRealSpeed(realSpeedMs){
+    const nuReal = FLUID_NU_REAL[fluidType];
+    const targetRe = realSpeedMs * D_REAL / nuReal;
+
+    // Reachable Reynolds-number range for the current obstacle size D, given
+    // the slider limits on U (0.02–0.15) and ν (0.006–0.06).
+    const maxRe = 0.15 * D / 0.006;
+    const minRe = 0.02 * D / 0.06;
+    const achievedRe = clamp(targetRe, minRe, maxRe);
+
+    // Keep the current ν and solve U = Re·ν / D; if that falls outside the
+    // slider range, solve ν instead so the achieved Re is hit exactly.
+    let newU = achievedRe * NU / D;
+    let newNU = NU;
+    if(newU < 0.02){ newU = 0.02; newNU = clamp(newU * D / achievedRe, 0.006, 0.06); }
+    else if(newU > 0.15){ newU = 0.15; newNU = clamp(newU * D / achievedRe, 0.006, 0.06); }
+
+    U = newU; NU = newNU;
+    uSlider.value = U; uVal.textContent = U.toFixed(3);
+    nuSlider.value = NU; nuVal.textContent = NU.toFixed(3);
+
+    if(targetRe > maxRe || targetRe < minRe){
+      speedNote.textContent = `※ ${realSpeedMs} m/s（Re≈${targetRe.toExponential(2)}）はこの格子モデルの再現範囲外のため、Re≈${achievedRe.toFixed(0)} 相当（乱流後流）にクランプしました`;
+    } else {
+      speedNote.textContent = `Re≈${achievedRe.toFixed(0)} として設定しました`;
+    }
+  }
+
+  applySpeedBtn.addEventListener('click', () => {
+    const v = parseFloat(targetSpeedInput.value);
+    if(!isNaN(v) && v >= 0) applyTargetRealSpeed(v);
+  });
+
+  playBtn.addEventListener('click', () => setRunning(!running));
+  resetBtn.addEventListener('click', reset);
+
+  modeVortBtn.addEventListener('click', () => {
+    displayMode = 'vort';
+    modeVortBtn.classList.add('active');
+    modeSpeedBtn.classList.remove('active');
+    modeLabelEl.textContent = 'VORTICITY';
+  });
+  modeSpeedBtn.addEventListener('click', () => {
+    displayMode = 'speed';
+    modeSpeedBtn.classList.add('active');
+    modeVortBtn.classList.remove('active');
+    modeLabelEl.textContent = 'SPEED';
+  });
+
+  // ---------------- Obstacle drawing tools ----------------
+  const drawModeBtn = document.getElementById('drawModeBtn');
+  const undoBtn = document.getElementById('undoBtn');
+  const circleObstacleBtn = document.getElementById('circleObstacleBtn');
+  const clearObstacleBtn = document.getElementById('clearObstacleBtn');
+  const saveShapeBtn = document.getElementById('saveShapeBtn');
+  const loadShapeBtn = document.getElementById('loadShapeBtn');
+  const loadShapeInput = document.getElementById('loadShapeInput');
+  const loadImageBtn = document.getElementById('loadImageBtn');
+  const loadImageInput = document.getElementById('loadImageInput');
+  const canvasWrap = document.getElementById('canvasWrap');
+  const drawHint = document.getElementById('drawHint');
+
+  drawModeBtn.addEventListener('click', () => {
+    drawMode = !drawMode;
+    drawModeBtn.classList.toggle('tool-active', drawMode);
+    canvasWrap.classList.toggle('draw-mode', drawMode);
+    if(drawMode){
+      // Force-pause while drawing so the vortex street doesn't keep moving
+      // under the brush, and edits aren't immediately swept away by the flow.
+      wasRunningBeforeDraw = running;
+      setRunning(false);
+      drawHint.textContent = '流路上をドラッグして障害物の形を描けます（ブラシ太さはDスライダー）／描画中は自動的に一時停止します';
+    } else {
+      setRunning(wasRunningBeforeDraw);
+      drawHint.textContent = '流路上をドラッグして障害物の形を描けます';
+    }
+  });
+
+  undoBtn.addEventListener('click', () => {
+    if(!undoMask) return;
+    // Swap current <-> undo snapshot, so pressing this again acts as redo.
+    const tmpM = obstacleMask.slice();
+    const tmpC = obstacleCoverage.slice();
+    obstacleMask.set(undoMask);
+    obstacleCoverage.set(undoCoverage);
+    undoMask = tmpM;
+    undoCoverage = tmpC;
+    obstacleType = 'custom';
+    updateDCaption();
+    applyObstacleChange();
+  });
+
+  circleObstacleBtn.addEventListener('click', () => {
+    saveUndoSnapshot();
+    setCircleObstacle();
+    updateDCaption();
+    applyObstacleChange();
+  });
+
+  clearObstacleBtn.addEventListener('click', () => {
+    saveUndoSnapshot();
+    clearObstacleShape();
+    updateDCaption();
+    applyObstacleChange();
+  });
+
+  saveShapeBtn.addEventListener('click', () => {
+    const payload = {
+      xdim: XDIM, ydim: YDIM,
+      mask: Array.from(obstacleMask),
+      coverage: Array.from(obstacleCoverage)
+    };
+    const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'karman_obstacle_shape.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  loadShapeBtn.addEventListener('click', () => loadShapeInput.click());
+  loadShapeInput.addEventListener('change', () => {
+    const file = loadShapeInput.files[0];
+    if(!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try{
+        const data = JSON.parse(reader.result);
+        if(data.xdim !== XDIM || data.ydim !== YDIM || !Array.isArray(data.mask) || data.mask.length !== N){
+          alert('この形状ファイルは現在のグリッドサイズ（' + XDIM + '×' + YDIM + '）と一致しません。');
+          return;
+        }
+        saveUndoSnapshot();
+        obstacleMask.set(data.mask);
+        if(Array.isArray(data.coverage) && data.coverage.length === N){
+          obstacleCoverage.set(data.coverage);
+        } else {
+          for(let i=0;i<N;i++) obstacleCoverage[i] = obstacleMask[i];
+        }
+        obstacleType = 'custom';
+        updateDCaption();
+        applyObstacleChange();
+      } catch(err){
+        alert('形状ファイルの読み込みに失敗しました。');
+      }
+    };
+    reader.readAsText(file);
+    loadShapeInput.value = '';
+  });
+
+  loadImageBtn.addEventListener('click', () => loadImageInput.click());
+  loadImageInput.addEventListener('change', () => {
+    const file = loadImageInput.files[0];
+    if(!file) return;
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      const img = new Image();
+      img.onload = () => {
+        saveUndoSnapshot();
+        const tCanvas = document.createElement('canvas');
+        tCanvas.width = XDIM; tCanvas.height = YDIM;
+        const tCtx = tCanvas.getContext('2d');
+
+        // Fit the image inside the grid while preserving its aspect ratio
+        // (contain-fit, centered) instead of stretching it to XDIM×YDIM.
+        const scale = Math.min(XDIM / img.width, YDIM / img.height);
+        const drawW = img.width * scale;
+        const drawH = img.height * scale;
+        const offX = (XDIM - drawW) / 2;
+        const offY = (YDIM - drawH) / 2;
+        tCtx.clearRect(0, 0, XDIM, YDIM);
+        tCtx.drawImage(img, offX, offY, drawW, drawH);
+        const tData = tCtx.getImageData(0,0,XDIM,YDIM).data;
+
+        clearObstacleShape();
+        for(let y=1;y<YDIM-1;y++){
+          for(let x=3;x<XDIM-4;x++){
+            const i = idx(x,y);
+            const p = i*4;
+            const brightness = (tData[p]+tData[p+1]+tData[p+2])/3;
+            if(brightness < 128 && tData[p+3] > 50){
+              obstacleMask[i] = 1;
+              obstacleCoverage[i] = 1.0;
+            }
+          }
+        }
+        obstacleType = 'custom';
+        updateDCaption();
+        applyObstacleChange();
+      };
+      img.src = evt.target.result;
+    };
+    reader.readAsDataURL(file);
+    loadImageInput.value = '';
+  });
+
+  let isPainting = false;
+  function paintFromEvent(e){
+    const rect = particleCanvas.getBoundingClientRect();
+    const relX = (e.clientX - rect.left) / rect.width;
+    const relY = (e.clientY - rect.top) / rect.height;
+    const latX = relX * XDIM;
+    const latY = relY * YDIM;
+    paintBrush(latX, latY, Math.max(1.2, D/2));
+  }
+  particleCanvas.addEventListener('pointerdown', (e) => {
+    if(!drawMode) return;
+    saveUndoSnapshot();
+    isPainting = true;
+    particleCanvas.setPointerCapture(e.pointerId);
+    paintFromEvent(e);
+    updateDCaption();
+  });
+  particleCanvas.addEventListener('pointermove', (e) => {
+    if(!drawMode || !isPainting) return;
+    paintFromEvent(e);
+  });
+  window.addEventListener('pointerup', () => { isPainting = false; });
+
+  // ---------------- Init ----------------
+  alloc();
+  setCircleObstacle();
+  updateDCaption();
+  reset();
+  applyTargetRealSpeed(60);
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
